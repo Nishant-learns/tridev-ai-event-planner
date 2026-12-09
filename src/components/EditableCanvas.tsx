@@ -1186,8 +1186,8 @@ export function EditableCanvas({
         </div>
       </div>
 
-      {/* STITCH FLOATING BOTTOM CANVAS TOOLBAR */}
-      <div className="stitch-node-shadow fixed right-6 bottom-4 z-20 inline-flex items-center gap-1 rounded-full border border-[#2D2F34] bg-[#1E1F22]/90 px-2 py-1 backdrop-blur-md">
+      {/* STITCH FLOATING BOTTOM CANVAS TOOLBAR (Desktop) */}
+      <div className="stitch-node-shadow fixed right-6 bottom-4 z-20 hidden items-center gap-1 rounded-full border border-[#2D2F34] bg-[#1E1F22]/90 px-2 py-1 backdrop-blur-md lg:inline-flex">
         <button
           type="button"
           onClick={() => setTool("select")}
