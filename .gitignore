@@ -1,0 +1,23 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+
+# build / logs
+/build
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+
+# local env files (NEVER commit secrets)
+.env
+.env.*
+!.env.example
+
+# vercel
+.vercel
+.env*
