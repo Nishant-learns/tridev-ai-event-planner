@@ -1,10 +1,10 @@
-import { BRIEF_PRESETS } from "./presets";
+import { BRIEF_PRESETS } from "./presets.ts";
 import type {
   DevilsAdvocateReview,
   EventBrief,
   MastermindBlueprint,
   WorkhorsePlan,
-} from "./schema";
+} from "./schema.ts";
 
 export interface CachedTrioRun {
   briefKey: string;

@@ -7,7 +7,7 @@ import type {
   RealityCheckReport,
   ScheduleItem,
   WorkspaceNotification,
-} from "./schema";
+} from "./schema.ts";
 
 export function parseTimeMinutes(value: string): number | null {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());

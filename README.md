@@ -1,119 +1,131 @@
 # TRIDEV — AI Event Command Center
 
-> **Plan. Challenge. Rehearse. Control.**  
-> Built for **PromptWars × Syntax Squad (Hack2skill)**
+[![CI Status](https://github.com/Nishant-learns/tridev-ai-event-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/Nishant-learns/tridev-ai-event-planner/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/Next.js-15-0B0D11?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square)
+![Tests](https://img.shields.io/badge/Unit_Tests-17_Passing-15803D?style=flat-square)
+![WCAG](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-0F766E?style=flat-square)
 
-**TRIDEV** is an interactive **three-agent event operations workspace** where an organizer and three specialized AI agents collaborate on one shared, human-editable event plan—backed by a deterministic JavaScript **Reality Check Engine** that verifies math, timings, nested allocations, and capacity constraints.
-
-- **Live Application:** https://tridev-ai-event-planner.vercel.app
+- **Live Deployed Portal:** https://tridev-ai-event-planner.vercel.app
 - **Public GitHub Repository:** https://github.com/Nishant-learns/tridev-ai-event-planner
-- **Chosen Vertical:** **The Agent Trio (AI Event Planner)** — Mastermind · Workhorse · Devil's Advocate
+- **Chosen Vertical:** **The Agent Trio (AI Event Planner)** — *Mastermind · Workhorse · Devil's Advocate*
+
+> **TRIDEV** (*"Plan. Challenge. Rehearse. Control."*) is a three-agent event operations workspace built for **PromptWars × Syntax Squad (Hack2skill)**. Instead of generating static chat plans that mask overspending or stage overlaps, TRIDEV combines **three collaborating AI agents** with a deterministic **Reality Check Engine** inside a human-editable 20:80 command canvas.
 
 ---
 
-## Approach & Logic
+## Executive Summary & Multi-Tiered Execution Architecture
 
-Conventional AI event planners generate confident-looking prose or static checklists that mask overspending, stage overlaps, and missing operational essentials. **TRIDEV** pairs **structured multi-agent reasoning** with **deterministic JavaScript verification** while preserving full human control:
-
-1. **Three Collaborating AI Agents (Strict JSON Contracts):**
-   - **Mastermind (Brahma):** Decomposes the event brief, recursive custom fields/nested groups, dependencies, constraints, and missing information into a structured planning blueprint.
-   - **Workhorse (Vishnu):** Translates the blueprint into an editable **Schedule**, itemized **Budget Split**, and hierarchical **Operational Readiness Checklist**—and patches affected items when issues are returned.
-   - **Devil's Advocate (Shiva):** Independently audits Workhorse's output alongside deterministic Reality Check findings, flagging overspending, timing clashes, hidden costs, and missing operational backups—sending concrete correction instructions back to Workhorse for a targeted revision cycle.
-2. **Deterministic Reality Check Engine (`src/lib/reality-check.ts`):**
-   - Exact arithmetic for total allocation, remaining balance, per-guest cost, and contingency percentage.
-   - Nested currency group validation (e.g., *Prize Distribution → 1st/2nd/3rd Prize* subtotals vs total budget).
-   - 24h `HH:MM` validity, event-window bounds, and overlapping activity detection on the same stage/resource.
-   - Guest count vs optional venue capacity checks and transparent evidence badges (`CALCULATED`, `ESTIMATED`, `Edited / User`, `NEEDS CONFIRMATION`, `CONFLICT`).
-3. **20:80 Living Editable Canvas & Human Control:**
-   - **Left Command Rail (~20%):** Event brief, sample presets, recursive `+ Add field` / `+ Add nested group` builder, Copilot disruption triggers, and a bottom text + Web Speech API voice composer.
-   - **Right Editable Canvas (~80%):** Live War Room status strip + inline-editable Schedule, Budget, and Readiness Checklist. Manual edits persist locally and are never silently overwritten.
-4. **Live Change / Disruption Response:**
-   - Report unexpected changes (e.g., *"The chief guest will arrive one hour late"* or *"Expected guests increased from 300 to 400"*). TRIDEV generates an impact analysis, **Before vs Proposed** schedule/budget/checklist patch, and a ready-to-copy **Visitor Announcement Draft**, waiting for explicit **Apply** or **Reject**.
+1. **Tier 1 — Deterministic Reality Check Engine ([`reality-check.ts`](src/lib/reality-check.ts)):**
+   - Executes exact arithmetic in TypeScript/JavaScript for total budget allocation, remaining balance, per-guest cost, contingency percentage, and recursive nested-group subtotals (e.g., *Prize Distribution → 1st/2nd/3rd Prize*).
+   - Validates 24-hour `HH:MM` slots, event-window bounds, same-resource/stage time overlaps, venue capacity overflow, and missing operational context—tagging rows transparently as `CALCULATED`, `ESTIMATED`, `USER_PROVIDED`, `NEEDS_CONFIRMATION`, or `CONFLICT`.
+2. **Tier 2 — 6-Key Dual-Provider AI Router ([`ai-provider.ts`](src/lib/ai-provider.ts)) & [Prompts](PROMPTS.md):**
+   - Each agent role supports dedicated credentials (`MASTERMIND_*`, `WORKHORSE_*`, `DEVILS_ADVOCATE_*`, plus shared fallbacks).
+   - **OpenRouter** (`google/gemini-2.5-flash-lite` → `openai/gpt-4o-mini` → `google/gemma-4-26b-a4b-it:free`, `max_tokens: 3000`) acts first, with seamless fallback to **Google Gemini** (`@google/genai`, `gemini-3.1-flash-lite` → `gemini-flash-latest` → `gemini-3-flash-preview`), all validated against strict Zod contracts ([`schema.ts`](src/lib/schema.ts)).
+   - Includes a deterministic brief-hash response cache ([`verified-cache.ts`](src/lib/verified-cache.ts)) seeded with a real verified run so unchanged inputs save API rate limits & tokens while edited briefs or **Force live AI** execute fresh agent calls.
+3. **Tier 3 — Human Sovereignty & Live Disruption Response ([`page.tsx`](src/app/page.tsx)):**
+   - Organizers can inline-edit any Schedule row, Budget line, or Readiness Checklist item directly (`manuallyEdited: true` is preserved across revisions).
+   - Natural-language or Web Speech voice disruptions (*"The chief guest will arrive one hour late"*, *"Guests increased 300 → 400"*) generate a **Before vs Proposed** patch + copy-ready visitor announcement requiring explicit **Apply** or **Reject**.
 
 ---
 
-## Architecture & How It Works
+## How the System Works
 
-```text
-User Brief / Nested Groups / Voice & Text Copilot
-                     │
-                     ▼
-        Canonical Workspace State (Zod)
-                     │
-    ┌────────────────┼────────────────┐
-    ▼                ▼                ▼
-Mastermind       Workhorse      Devil's Advocate
-(Brahma)         (Vishnu)          (Shiva)
-    │                │                │
-    └───────►  /api/agent (Server) ◄──┘
-                     │
-                     ▼
-     Deterministic Reality Check (TS/JS)
-                     │
-                     ▼
-    Human-Editable Canvas + Local Persistence
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Organizer as Organizer (UI / Voice)
+    participant Rail as Left Command Rail (20%)
+    participant Canvas as Editable Canvas (80%)
+    participant API as /api/agent (OpenRouter -> Gemini)
+    participant RC as Reality Check (TS/JS)
+
+    Organizer->>Rail: Enter Brief + Nested Groups (e.g. Prize Distribution)
+    Rail->>API: 1. mastermind_plan (Brahma)
+    API-->>Canvas: Workstreams, Dependencies & Missing Info
+    Rail->>API: 2. workhorse_execute (Vishnu v1)
+    API-->>RC: Draft Schedule, Budget Split & Readiness Checklist
+    RC-->>API: 3. devils_advocate_review (Shiva) + Deterministic Findings
+    alt Revision Required / Critical Conflict
+        API-->>Canvas: Flagged issues sent back
+        Rail->>API: 4. workhorse_revise (Vishnu v2)
+        API-->>RC: Re-validate patched plan
+    end
+    RC-->>Canvas: Render Editable Tables + Honest Conflict/Confirmation Badges
+    Organizer->>Canvas: Edit cells manually or report live disruption -> Apply/Reject
 ```
 
-- **Frontend:** Next.js (App Router), React, TypeScript, Tailwind CSS, Lucide Icons
-- **Server & AI:** Next.js Server Route ([`src/app/api/agent/route.ts`](src/app/api/agent/route.ts)), Google `@google/genai` SDK (primary, structured JSON output), OpenRouter API (fallback), Zod schema validation ([`src/lib/schema.ts`](src/lib/schema.ts))
-- **Deployment:** Vercel (server-side encrypted environment variables only)
+---
+
+## Clean Engineering & System Architecture
+
+```mermaid
+flowchart TD
+    Page["App Workspace (page.tsx + ErrorBoundary)"] --> Rail["LeftCommandRail (Brief + CustomFieldsBuilder + Voice Composer)"]
+    Page --> Canvas["EditableCanvas (War Room Strip + KPIs + 6 Tabs)"]
+    Canvas --> Tabs["ScheduleTab · BudgetTab · ChecklistTab · RealityAndActivityTabs"]
+    Canvas --> Modal["PromptInspectorDialog (Native <dialog>)"]
+    Page --> Cache["verified-cache.ts (Brief-Hash Cache)"]
+    Page --> RC["reality-check.ts (Math, Overlaps, Capacity, Nested Totals)"]
+    Page --> AgentAPI["/api/agent (security.ts + schema.ts + prompts.ts)"]
+    AgentAPI --> Router["ai-provider.ts (OpenRouter Primary -> Gemini Fallback)"]
+    HealthAPI["/api/health"] --> Env["Server Env Readiness"]
+```
+
+| Engineering Principle | Implementation in TRIDEV | Location |
+|---|---|---|
+| **Canonical Typed State** | Single Zod-validated workspace schema connecting recursive custom fields, all 3 agents, Reality Check, and disruption patches. | [`schema.ts`](src/lib/schema.ts) |
+| **Deterministic Validation Core** | Budget totals, per-guest costs, nested group sums, same-resource overlaps, and capacity checks run purely in unit-tested TypeScript. | [`reality-check.ts`](src/lib/reality-check.ts) |
+| **Provider Abstraction & Resilience** | 6-key per-agent lookup with OpenRouter primary, Gemini fallback, JSON extraction, and Zod validation. | [`ai-provider.ts`](src/lib/ai-provider.ts) |
+| **Token-Saving Brief Cache** | Pre-loaded verified run + deterministic brief-hash cache saves tokens on unchanged inputs with an explicit **Force live AI** override. | [`verified-cache.ts`](src/lib/verified-cache.ts) |
+| **Human-Editable UI & Guardrails** | Inline-editable tables, explicit disruption approval, runtime `ErrorBoundary`, and accessible 404 recovery. | [`EditableCanvas.tsx`](src/components/EditableCanvas.tsx), [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx) |
+
+---
+
+## Security, Privacy & Verified Data Boundaries
+
+- **Server-Side Input Hardening ([`security.ts`](src/lib/security.ts), [`/api/agent`](src/app/api/agent/route.ts)):** Enforces JSON parsing, control-character sanitization (`sanitizeDeepStrings`), bounded instruction lengths (`2000` chars), and a `200 KB` payload cap (`HTTP 413`).
+- **Defense-in-Depth HTTP Headers ([`next.config.ts`](next.config.ts)):** Sets `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **Key Isolation:** All 6 per-agent API keys (`MASTERMIND_*`, `WORKHORSE_*`, `DEVILS_ADVOCATE_*`) and fallbacks stay strictly in server environment variables—never bundled into client JavaScript or committed to Git.
+- **Data Integrity:** AI-generated numbers are labeled `ESTIMATED` or `NEEDS_CONFIRMATION` and distinguished visually from deterministic `CALCULATED` totals and `USER_PROVIDED` manual edits.
+
+---
+
+## Accessibility & Inclusive Design (WCAG 2.1 AA)
+
+| WCAG Principle | Implementation in TRIDEV |
+|---|---|
+| **Perceivable** | High-contrast dark command surfaces (`#0B0D11` canvas, `#13161D` panels, crisp ≥ 4.5:1 text), `tabular-nums` alignment, non-color icon + text status badges ([`EvidenceBadge.tsx`](src/components/EvidenceBadge.tsx)), and `aria-live="polite"` status updates. |
+| **Operable** | Skip-to-workspace link, native `<dialog>` (`showModal()` + scroll containment), `:focus-visible` keyboard outlines, Web Speech API voice composer, and `prefers-reduced-motion` support. |
+| **Understandable** | Visible `<label>` elements with `:user-invalid` post-interaction feedback, plain audit explanations (*Observation / Why it matters / Action*), and explicit Apply/Reject gates before AI patches alter user edits. |
+| **Robust** | Semantic HTML5 landmarks (`<aside>`, `<main>`, `role="tablist"`/`role="tabpanel"`), runtime [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx), and accessible [`not-found.tsx`](src/app/not-found.tsx). |
+
+---
+
+## Testing, CI/CD & Quality Assurance
+
+- **17 Automated Unit & Security Tests ([`tests/core.test.ts`](tests/core.test.ts), [`tests/security.test.ts`](tests/security.test.ts)):** Covers budget overrun detection, contingency warnings, same-resource vs multi-room schedule overlaps, inverted/out-of-window time checks, capacity overflow, nested currency group sums, manual edit preservation, Zod schema validation, cache key determinism, control-char sanitization, and 200 KB payload limits.
+- **ESLint + TypeScript:** `npx tsc --noEmit` and `npm run lint` pass with zero errors.
+- **Continuous Integration ([`ci.yml`](.github/workflows/ci.yml)):** Runs `npm ci`, `npm run lint`, `npm test`, and `npm run build` automatically on every push to `main`.
 
 ---
 
 ## Assumptions Made
 
-- **AI Estimates vs Verified Quotes:** All AI-generated line-item prices and vendor assumptions are explicitly labeled `ESTIMATED` or `NEEDS CONFIRMATION`; the system never claims external prices are verified vendor quotations.
-- **Optional Venue & Capacity:** When optional fields (`cityOrLocation`, `venueCapacity`) are omitted, Reality Check flags them transparently as unverified assumptions instead of blocking planning.
-- **Correction Cycles & Outbound Messaging:** Automatic Devil's Advocate → Workhorse self-correction is capped at one cycle per run for predictable latency; disruption announcements generate copy-ready drafts rather than sending live SMS/WhatsApp/email blasts.
-- **Persistence:** Workspace state and manual edits persist in browser `localStorage` without requiring user authentication.
-
----
-
-## Security, Testing & Accessibility
-
-- **Security:** All AI API keys (`GEMINI_API_KEY`, `GEMINI_BACKUP_KEY`, `OPENROUTER_API_KEY`) live strictly on the server and are never exposed to client bundles or committed to Git. AI JSON outputs are treated purely as typed data validated via Zod—never rendered as raw HTML or executable code.
-- **Testing:** Validated TypeScript (`tsc --noEmit`), ESLint (`npm run lint`), production build (`npm run build`), deterministic Reality Check unit assertions (overbudget, stage overlap, capacity overflow, nested group totals), and live end-to-end `/api/agent` execution on both local and Vercel production endpoints.
-- **Accessibility:** Native `<dialog>` (`showModal()` with scroll containment), semantic `<form>` labels with `:user-invalid` post-interaction feedback, keyboard-accessible `tablist`/`tabpanel` controls, visible focus indicators, and `prefers-reduced-motion` support.
+- **AI Estimates vs Vendor Quotes:** AI-generated unit costs are planning approximations (`ESTIMATED`) rather than live vendor quotes.
+- **Missing Optional Context:** When optional fields (`cityOrLocation`, `venueCapacity`) are omitted, Reality Check reports them transparently as `NEEDS_CONFIRMATION`.
+- **Single Self-Correction Cycle & Draft Broadcasts:** Automated Devil's Advocate → Workhorse revision runs once per execution for predictable latency; disruption announcements generate copy-ready drafts rather than dispatching external SMS/email.
+- **Local Persistence:** Organizer state and response cache persist in browser `localStorage` without requiring login.
 
 ---
 
 ## Documented Key Prompts
 
-All prompts live in [`src/lib/prompts.ts`](src/lib/prompts.ts) and are inspectable live inside the app via **Inspect prompts**.
+Full prompt implementations and schemas live in [`src/lib/prompts.ts`](src/lib/prompts.ts), [`PROMPTS.md`](PROMPTS.md), and inside the live app via **Inspect prompts**.
 
-### 1. Mastermind (`Brahma · Strategist`)
-```text
-You are MASTERMIND (Brahma), the Strategic Event Architect in TRIDEV.
-Analyze the organizer's brief—including event title, type, date (days remaining), time window, total budget, guest count, optional venue capacity/city, AND all recursive customFields/nested groups (e.g., Prize Distribution, Volunteer Teams, Stalls).
-Your responsibilities:
-1. Define clear eventObjectives tailored to the event type and audience.
-2. Break execution into 4–5 concrete workstreams (schedule, budget, checklist, logistics, risk) with explicit constraints for Workhorse.
-3. Map key dependencies (e.g., registration before opening, AV soundcheck before keynote).
-4. List knownConstraints (hard budget ceiling, nested group allocations, venue capacity, time bounds).
-5. Explicitly list missingInformation (never invent venue quotes or unconfirmed capacity) and planningAssumptions.
-Return strictly valid JSON matching the schema.
-```
-
-### 2. Workhorse (`Vishnu · Builder`)
-```text
-You are WORKHORSE (Vishnu), the Precision Execution Agent in TRIDEV.
-Translate Mastermind's blueprint and the user's brief (including customFields & nested groups) into structured, human-editable operational objects:
-1. SCHEDULE: Sequential 24h HH:MM blocks inside the event window (startTime < endTime). Include setup/soundcheck, check-in, transition buffers, and teardown. Avoid putting two activities on the exact same resource/stage at overlapping times.
-2. BUDGET: Itemized realistic allocations in the requested currency. If the user supplied nested currency groups (e.g., Prize Distribution), reflect them faithfully with linkedFieldId and basis. Keep sum(amount) <= budgetAmount and include an explicit Contingency Reserve (7–10%, priority: "Contingency"). Label AI estimates as evidence: "ESTIMATED" (never claim verified vendor quotes).
-3. CHECKLIST: Operational readiness tasks (anti-FOMO: registration desk, water, power/AV mic test, food count, goodies, emergency contacts, signage). Each item must include parentGroup, priority, owner, dueWindow (respecting actual daysUntilEvent!), dependencies, and verificationMethod.
-Return strictly valid JSON matching the schema.
-```
-
-### 3. Devil's Advocate (`Shiva · Auditor`)
-```text
-You are DEVIL'S ADVOCATE (Shiva), the independent Operations Auditor in TRIDEV.
-You receive the original brief, Workhorse's plan, AND the deterministic Reality Check report.
-1. Never rubber-stamp a plan if ANY deterministic conflict, hidden cost (taxes, setup crew, cables, cleanup, water), buffer gap, guest-capacity squeeze, lead-time impossibility, or missing operational backup exists.
-2. Cite exact item IDs (affectedItemIds), explain whyItMatters, and give a crisp suggestedCorrection.
-3. Whenever critical, high, or medium operational gaps exist (including < 8% contingency, < 15m stage transition gaps, budget/capacity mismatches, or missing AV/crowd/weather backups), set verdict to "REVISION_REQUIRED" and provide unambiguous correctionInstructions so Workhorse patches the affected items.
-4. On verification or clean plans, score readinessScore (0–100) honestly—never claim 100% verified when optional info (venue capacity, vendor quotes) is missing.
-Return strictly valid JSON matching the schema.
-```
+- **Mastermind (Brahma):** Decomposes `EventBrief` + recursive `customFields` + `daysUntilEvent` into `eventObjectives`, `workstreams`, `dependencies`, `knownConstraints`, `missingInformation`, and `planningAssumptions`.
+- **Workhorse (Vishnu):** Produces sequential 24h `HH:MM` `schedule[]`, `budget[]` respecting nested groups and 7–10% contingency, and hierarchical `checklist[]` with `verificationMethod`.
+- **Devil's Advocate (Shiva):** Cross-checks Workhorse against deterministic Reality Check findings, returning `REVISION_REQUIRED` with `affectedItemIds[]` and `correctionInstructions[]` whenever critical/high/medium gaps appear.
 
 ---
 
@@ -122,8 +134,9 @@ Return strictly valid JSON matching the schema.
 ```bash
 npm install
 cp .env.example .env.local
-# Add GEMINI_API_KEY (and optionally OPENROUTER_API_KEY) to .env.local
+# Add OpenRouter and/or Gemini API keys in .env.local
+npm test
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000` (and check server readiness at `GET /api/health`).

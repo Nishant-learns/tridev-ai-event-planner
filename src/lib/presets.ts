@@ -1,4 +1,4 @@
-import type { EventBrief } from "./schema";
+import type { EventBrief } from "./schema.ts";
 
 export const EVENT_TYPE_OPTIONS = [
   "College Fest",

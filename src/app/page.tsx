@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StageState } from "@/components/AgentWorkflowStrip";
 import { EditableCanvas } from "@/components/EditableCanvas";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LeftCommandRail } from "@/components/LeftCommandRail";
 import { PromptInspectorDialog } from "@/components/PromptInspectorDialog";
 import { BRIEF_PRESETS } from "@/lib/presets";
@@ -841,43 +842,65 @@ export default function TridevWorkspacePage() {
   };
 
   return (
-    <div className="stitch-canvas flex min-h-screen flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
-      <LeftCommandRail
-        brief={state.brief}
-        onBriefChange={handleBriefChange}
-        onDeployTrio={deployTrio}
-        onSubmitInstruction={handleSubmitInstruction}
-        isRunning={isRunning}
-        hasPlan={state.schedule.length > 0 || state.budget.length > 0}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed(true)}
-        forceLive={forceLive}
-        onToggleForceLive={setForceLive}
-        hasCacheHit={hasCacheHit}
-      />
+    <ErrorBoundary>
+      <div className="stitch-canvas flex min-h-screen flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
+        <a
+          href="#main-workspace"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-teal-400 focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-zinc-950"
+        >
+          Skip to event workspace
+        </a>
 
-      <EditableCanvas
-        state={state}
-        stages={stages}
-        errorMessage={errorMessage}
-        notifications={notifications}
-        sidebarCollapsed={sidebarCollapsed}
-        isRunning={isRunning}
-        onExpandSidebar={() => setSidebarCollapsed(false)}
-        onOpenPrompts={() => setPromptsOpen(true)}
-        onRetry={deployTrio}
-        onScheduleChange={handleScheduleChange}
-        onBudgetChange={handleBudgetChange}
-        onChecklistChange={handleChecklistChange}
-        onReAudit={handleReAudit}
-        onApplyDisruption={handleApplyDisruption}
-        onRejectDisruption={handleRejectDisruption}
-      />
+        <LeftCommandRail
+          brief={state.brief}
+          agentLogs={state.agentLogs}
+          onBriefChange={handleBriefChange}
+          onDeployTrio={deployTrio}
+          onSubmitInstruction={handleSubmitInstruction}
+          isRunning={isRunning}
+          hasPlan={state.schedule.length > 0 || state.budget.length > 0}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed(true)}
+          forceLive={forceLive}
+          onToggleForceLive={setForceLive}
+          hasCacheHit={hasCacheHit}
+        />
 
-      <PromptInspectorDialog
-        open={promptsOpen}
-        onClose={() => setPromptsOpen(false)}
-      />
-    </div>
+        <main
+          id="main-workspace"
+          aria-label="TRIDEV Interactive Event Workspace"
+          className="flex min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="sr-only" aria-live="polite">
+            {isRunning
+              ? "TRIDEV agents are currently executing."
+              : state.agentLogs[0]?.summary || "TRIDEV workspace ready."}
+          </div>
+
+          <EditableCanvas
+            state={state}
+            stages={stages}
+            errorMessage={errorMessage}
+            notifications={notifications}
+            sidebarCollapsed={sidebarCollapsed}
+            isRunning={isRunning}
+            onExpandSidebar={() => setSidebarCollapsed(false)}
+            onOpenPrompts={() => setPromptsOpen(true)}
+            onRetry={deployTrio}
+            onScheduleChange={handleScheduleChange}
+            onBudgetChange={handleBudgetChange}
+            onChecklistChange={handleChecklistChange}
+            onReAudit={handleReAudit}
+            onApplyDisruption={handleApplyDisruption}
+            onRejectDisruption={handleRejectDisruption}
+          />
+        </main>
+
+        <PromptInspectorDialog
+          open={promptsOpen}
+          onClose={() => setPromptsOpen(false)}
+        />
+      </div>
+    </ErrorBoundary>
   );
 }

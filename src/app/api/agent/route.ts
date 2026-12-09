@@ -20,6 +20,12 @@ import {
   WorkhorsePlanSchema,
 } from "@/lib/schema";
 
+import {
+  checkPayloadByteLimit,
+  MAX_INSTRUCTION_LENGTH,
+  sanitizeDeepStrings,
+} from "@/lib/security";
+
 const RequestBodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("mastermind_plan"),
@@ -51,21 +57,39 @@ const RequestBodySchema = z.discriminatedUnion("action", [
     schedule: z.array(ScheduleItemSchema),
     budget: z.array(BudgetItemSchema),
     checklist: z.array(ChecklistItemSchema),
-    instruction: z.string().min(2),
+    instruction: z.string().min(2).max(MAX_INSTRUCTION_LENGTH),
   }),
 ]);
 
 export async function POST(req: Request) {
   try {
-    const rawBody = await req.json().catch(() => null);
-    if (!rawBody) {
+    const rawText = await req.text().catch(() => "");
+    if (!rawText) {
       return NextResponse.json(
         { error: "Invalid JSON request body." },
         { status: 400 }
       );
     }
 
-    const parsed = RequestBodySchema.safeParse(rawBody);
+    if (!checkPayloadByteLimit(rawText)) {
+      return NextResponse.json(
+        { error: "Request payload exceeds 200 KB safety limit." },
+        { status: 413 }
+      );
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = JSON.parse(rawText);
+    } catch {
+      return NextResponse.json(
+        { error: "Malformed JSON request body." },
+        { status: 400 }
+      );
+    }
+
+    const sanitizedBody = sanitizeDeepStrings(rawBody, MAX_INSTRUCTION_LENGTH);
+    const parsed = RequestBodySchema.safeParse(sanitizedBody);
     if (!parsed.success) {
       return NextResponse.json(
         {
