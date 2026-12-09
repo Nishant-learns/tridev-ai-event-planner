@@ -13,7 +13,10 @@ export interface ProviderResult<T> {
   model: string;
 }
 
-function extractJsonText(raw: string): string {
+/**
+ * Extracts a JSON object substring from fenced or prose-wrapped LLM responses.
+ */
+export function extractJsonText(raw: string): string {
   const trimmed = raw.trim();
   const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(trimmed);
   if (fenced?.[1]) return fenced[1].trim();

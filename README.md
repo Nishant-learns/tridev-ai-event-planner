@@ -3,7 +3,7 @@
 [![CI Status](https://github.com/Nishant-learns/tridev-ai-event-planner/actions/workflows/ci.yml/badge.svg)](https://github.com/Nishant-learns/tridev-ai-event-planner/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-15-0B0D11?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square)
-![Tests](https://img.shields.io/badge/Unit_Tests-17_Passing-15803D?style=flat-square)
+![Tests](https://img.shields.io/badge/Unit_Tests-20_Passing-15803D?style=flat-square)
 ![WCAG](https://img.shields.io/badge/Accessibility-WCAG_2.1_AA-0F766E?style=flat-square)
 
 - **Live Deployed Portal:** https://tridev-ai-event-planner.vercel.app
@@ -61,31 +61,32 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    Page["App Workspace (page.tsx + ErrorBoundary)"] --> Rail["LeftCommandRail (Brief + CustomFieldsBuilder + Voice Composer)"]
-    Page --> Canvas["EditableCanvas (War Room Strip + KPIs + 6 Tabs)"]
-    Canvas --> Tabs["ScheduleTab · BudgetTab · ChecklistTab · RealityAndActivityTabs"]
-    Canvas --> Modal["PromptInspectorDialog (Native <dialog>)"]
-    Page --> Cache["verified-cache.ts (Brief-Hash Cache)"]
-    Page --> RC["reality-check.ts (Math, Overlaps, Capacity, Nested Totals)"]
-    Page --> AgentAPI["/api/agent (security.ts + schema.ts + prompts.ts)"]
+    Page["App Root (page.tsx + ErrorBoundary)"] --> Hook["useTridevWorkspace (State, Persistence & Orchestration)"]
+    Hook --> Rail["LeftCommandRail + CopilotPanel + CustomFieldsBuilder"]
+    Hook --> Canvas["EditableCanvas (CanvasHeader + CanvasToolbar)"]
+    Canvas --> Nodes["AgentCollaborationNode · OverviewAndRealityRow · ScheduleNode · BudgetNode · ChecklistAndAuditRow"]
+    Canvas --> Audit["RealityCheckPanel + PromptInspectorDialog"]
+    Hook --> Cache["verified-cache.ts (Brief-Hash Cache)"]
+    Hook --> RC["reality-check.ts (Math, Overlaps, Capacity, Nested Totals)"]
+    Hook --> AgentAPI["/api/agent (security.ts + schema.ts + prompts.ts)"]
     AgentAPI --> Router["ai-provider.ts (OpenRouter Primary -> Gemini Fallback)"]
     HealthAPI["/api/health"] --> Env["Server Env Readiness"]
 ```
 
 | Engineering Principle | Implementation in TRIDEV | Location |
 |---|---|---|
-| **Canonical Typed State** | Single Zod-validated workspace schema connecting recursive custom fields, all 3 agents, Reality Check, and disruption patches. | [`schema.ts`](src/lib/schema.ts) |
+| **Separation of State & UI** | Custom hook manages canonical workspace state, `localStorage` persistence, and sequential agent calls cleanly outside JSX components. | [`useTridevWorkspace.ts`](src/hooks/useTridevWorkspace.ts), [`api-client.ts`](src/lib/api-client.ts) |
+| **Canonical Typed Contracts** | Single Zod-validated workspace schema connecting recursive custom fields, all 3 agents, Reality Check, and disruption patches. | [`schema.ts`](src/lib/schema.ts) |
 | **Deterministic Validation Core** | Budget totals, per-guest costs, nested group sums, same-resource overlaps, and capacity checks run purely in unit-tested TypeScript. | [`reality-check.ts`](src/lib/reality-check.ts) |
 | **Provider Abstraction & Resilience** | 6-key per-agent lookup with OpenRouter primary, Gemini fallback, JSON extraction, and Zod validation. | [`ai-provider.ts`](src/lib/ai-provider.ts) |
-| **Token-Saving Brief Cache** | Pre-loaded verified run + deterministic brief-hash cache saves tokens on unchanged inputs with an explicit **Force live AI** override. | [`verified-cache.ts`](src/lib/verified-cache.ts) |
-| **Human-Editable UI & Guardrails** | Inline-editable tables, explicit disruption approval, runtime `ErrorBoundary`, and accessible 404 recovery. | [`EditableCanvas.tsx`](src/components/EditableCanvas.tsx), [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx) |
+| **Modular Bento Canvas & Guardrails** | Single-purpose Stitch nodes, runtime `ErrorBoundary`, and accessible 404 recovery. | [`EditableCanvas.tsx`](src/components/EditableCanvas.tsx), [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx) |
 
 ---
 
 ## Security, Privacy & Verified Data Boundaries
 
 - **Server-Side Input Hardening ([`security.ts`](src/lib/security.ts), [`/api/agent`](src/app/api/agent/route.ts)):** Enforces JSON parsing, control-character sanitization (`sanitizeDeepStrings`), bounded instruction lengths (`2000` chars), and a `200 KB` payload cap (`HTTP 413`).
-- **Defense-in-Depth HTTP Headers ([`next.config.ts`](next.config.ts)):** Sets `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **Defense-in-Depth HTTP Headers ([`next.config.ts`](next.config.ts)):** Sets `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
 - **Key Isolation:** All 6 per-agent API keys (`MASTERMIND_*`, `WORKHORSE_*`, `DEVILS_ADVOCATE_*`) and fallbacks stay strictly in server environment variables—never bundled into client JavaScript or committed to Git.
 - **Data Integrity:** AI-generated numbers are labeled `ESTIMATED` or `NEEDS_CONFIRMATION` and distinguished visually from deterministic `CALCULATED` totals and `USER_PROVIDED` manual edits.
 
@@ -95,16 +96,16 @@ flowchart TD
 
 | WCAG Principle | Implementation in TRIDEV |
 |---|---|
-| **Perceivable** | High-contrast dark command surfaces (`#0B0D11` canvas, `#13161D` panels, crisp ≥ 4.5:1 text), `tabular-nums` alignment, non-color icon + text status badges ([`EvidenceBadge.tsx`](src/components/EvidenceBadge.tsx)), and `aria-live="polite"` status updates. |
-| **Operable** | Skip-to-workspace link, native `<dialog>` (`showModal()` + scroll containment), `:focus-visible` keyboard outlines, Web Speech API voice composer, and `prefers-reduced-motion` support. |
+| **Perceivable** | High-contrast Stitch dark command surfaces (`#0B0B0D` canvas, `#1E1F22` nodes, crisp ≥ 4.5:1 text), `tabular-nums` alignment, non-color icon + text status badges ([`EvidenceBadge.tsx`](src/components/EvidenceBadge.tsx)), and `aria-live="polite"` status updates. |
+| **Operable** | Skip-to-workspace link, native `<dialog>` (`showModal()` + scroll containment), `:focus-visible` keyboard outlines, `aria-pressed` toolbar buttons, Web Speech API voice composer ([`speech.ts`](src/lib/speech.ts)), and `prefers-reduced-motion` support. |
 | **Understandable** | Visible `<label>` elements with `:user-invalid` post-interaction feedback, plain audit explanations (*Observation / Why it matters / Action*), and explicit Apply/Reject gates before AI patches alter user edits. |
-| **Robust** | Semantic HTML5 landmarks (`<aside>`, `<main>`, `role="tablist"`/`role="tabpanel"`), runtime [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx), and accessible [`not-found.tsx`](src/app/not-found.tsx). |
+| **Robust** | Semantic HTML5 landmarks (`<aside>`, `<main>`, `<table aria-label>`, `scope="col"`, `role="tablist"`/`role="tabpanel"`), runtime [`ErrorBoundary.tsx`](src/components/ErrorBoundary.tsx), and accessible [`not-found.tsx`](src/app/not-found.tsx). |
 
 ---
 
 ## Testing, CI/CD & Quality Assurance
 
-- **17 Automated Unit & Security Tests ([`tests/core.test.ts`](tests/core.test.ts), [`tests/security.test.ts`](tests/security.test.ts)):** Covers budget overrun detection, contingency warnings, same-resource vs multi-room schedule overlaps, inverted/out-of-window time checks, capacity overflow, nested currency group sums, manual edit preservation, Zod schema validation, cache key determinism, control-char sanitization, and 200 KB payload limits.
+- **20 Automated Unit, Security & API Contract Tests ([`tests/core.test.ts`](tests/core.test.ts), [`tests/security.test.ts`](tests/security.test.ts), [`tests/api.test.ts`](tests/api.test.ts)):** Covers budget overrun detection, contingency warnings, same-resource vs multi-room schedule overlaps, inverted/out-of-window time checks, capacity overflow, nested currency group sums, manual edit preservation, Zod schema validation, cache key determinism, control-char sanitization, 200 KB payload limits, AI JSON extraction, missing-credential failure, and all 5 prompt contracts.
 - **ESLint + TypeScript:** `npx tsc --noEmit` and `npm run lint` pass with zero errors.
 - **Continuous Integration ([`ci.yml`](.github/workflows/ci.yml)):** Runs `npm ci`, `npm run lint`, `npm test`, and `npm run build` automatically on every push to `main`.
 

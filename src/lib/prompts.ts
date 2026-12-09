@@ -6,8 +6,8 @@ import type {
   RealityCheckReport,
   ScheduleItem,
   BudgetItem,
-} from "./schema";
-import { computeDaysUntilEvent } from "./reality-check";
+} from "./schema.ts";
+import { computeDaysUntilEvent } from "./reality-check.ts";
 
 export interface PromptSpec {
   agent: "Mastermind" | "Workhorse" | "Devil's Advocate";
