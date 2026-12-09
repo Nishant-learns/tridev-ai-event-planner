@@ -37,6 +37,9 @@ interface Props {
   hasPlan: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  forceLive: boolean;
+  onToggleForceLive: (next: boolean) => void;
+  hasCacheHit: boolean;
 }
 
 const QUICK_DISRUPTIONS = [
@@ -55,6 +58,9 @@ export function LeftCommandRail({
   hasPlan,
   collapsed,
   onToggleCollapse,
+  forceLive,
+  onToggleForceLive,
+  hasCacheHit,
 }: Props) {
   const [mode, setMode] = useState<"brief" | "copilot">("brief");
   const [showOptional, setShowOptional] = useState(false);
@@ -576,7 +582,25 @@ export function LeftCommandRail({
       </div>
 
       {mode === "brief" && (
-        <div className="border-t border-white/10 bg-[#10131a]/95 px-3 pt-2.5 pb-1">
+        <div className="space-y-1.5 border-t border-white/10 bg-[#10131a]/95 px-3 pt-2.5 pb-1">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-zinc-400 hover:text-zinc-200">
+              <input
+                type="checkbox"
+                checked={forceLive}
+                onChange={(e) => onToggleForceLive(e.target.checked)}
+                className="h-3.5 w-3.5 accent-teal-400"
+              />
+              <span>Force live AI</span>
+            </label>
+            <span className="font-mono text-[10px] text-zinc-500">
+              {forceLive
+                ? "Live API"
+                : hasCacheHit
+                  ? "Cached match (0 tokens)"
+                  : "Live API (new brief)"}
+            </span>
+          </div>
           <button
             type="submit"
             form="tridev-brief-form"

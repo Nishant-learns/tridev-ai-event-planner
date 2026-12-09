@@ -19,8 +19,58 @@ import type {
   ScheduleItem,
   WorkhorsePlan,
 } from "@/lib/schema";
+import {
+  lookupCachedRun,
+  PRELOADED_VERIFIED_RUN,
+  saveCachedRun,
+} from "@/lib/verified-cache";
 
 const STORAGE_KEY = "tridev.workspace.v1";
+
+function createCompletedStagesFromRun(
+  workstreamsCount: number,
+  draftCounts: { schedule: number; budget: number; checklist: number },
+  findingsCount: number,
+  revCount: number,
+  cachedLabel: boolean
+): StageState[] {
+  return [
+    {
+      id: "mastermind",
+      title: "1. Mastermind (Brahma)",
+      subtitle: "Decompose & map constraints",
+      status: "done",
+      detail: `${workstreamsCount} workstreams mapped${cachedLabel ? " (verified snapshot)" : ""}`,
+    },
+    {
+      id: "workhorse",
+      title: "2. Workhorse (Vishnu)",
+      subtitle: "Schedule, budget & checklist",
+      status: "done",
+      detail: `${draftCounts.schedule} blocks · ${draftCounts.budget} budget lines`,
+    },
+    {
+      id: "audit",
+      title: "3. Devil's Advocate (Shiva)",
+      subtitle: "AI audit + Reality Check JS",
+      status: findingsCount > 0 ? "flagged" : "done",
+      detail:
+        findingsCount > 0
+          ? `${findingsCount} issue(s) sent back to Workhorse`
+          : "Passed",
+    },
+    {
+      id: "revise",
+      title: "4. Revision & Re-Check",
+      subtitle: "Patch affected items",
+      status: "done",
+      detail:
+        revCount > 0
+          ? `${revCount} targeted fix(es) applied & verified`
+          : "No revision required",
+    },
+  ];
+}
 
 function createInitialStages(): StageState[] {
   return [
@@ -71,25 +121,53 @@ function makeLog(
   };
 }
 
+function normalizeAiPlan(plan: WorkhorsePlan): WorkhorsePlan {
+  return {
+    ...plan,
+    schedule: plan.schedule.map((s) => ({ ...s, manuallyEdited: false })),
+    budget: plan.budget.map((b) => ({ ...b, manuallyEdited: false })),
+    checklist: plan.checklist.map((c) => ({ ...c, manuallyEdited: false })),
+  };
+}
+
 function createDefaultState(): EventWorkspaceState {
   const brief = BRIEF_PRESETS[0].brief;
-  const { report } = runRealityCheck(brief, [], [], []);
+  const run = PRELOADED_VERIFIED_RUN;
+  const check = runRealityCheck(
+    brief,
+    run.finalPlan.schedule,
+    run.finalPlan.budget,
+    run.finalPlan.checklist
+  );
   return {
     version: 1,
     brief,
-    mastermind: null,
-    schedule: [],
-    budget: [],
-    checklist: [],
-    resourceRequirements: [],
-    costAssumptions: [],
-    devilsAdvocate: null,
-    revisionNotes: [],
-    realityCheck: report,
+    mastermind: run.mastermind,
+    schedule: check.annotatedSchedule,
+    budget: check.annotatedBudget,
+    checklist: run.finalPlan.checklist,
+    resourceRequirements: run.finalPlan.resourceRequirements,
+    costAssumptions: run.finalPlan.costAssumptions,
+    devilsAdvocate: run.devilsAdvocate,
+    revisionNotes: run.finalPlan.revisionNotes ?? [],
+    realityCheck: check.report,
     pendingDisruption: null,
     changeHistory: [],
-    agentLogs: [],
-    providerMeta: null,
+    agentLogs: [
+      makeLog(
+        "Mastermind",
+        "Pre-loaded verified run",
+        "done",
+        `Loaded verified snapshot for ${brief.eventTitle} (0 tokens spent). Edit any input or enable Force Live AI to re-run.`
+      ),
+      makeLog(
+        "DevilsAdvocate",
+        "Audit & self-correction recorded",
+        "flagged",
+        `${run.devilsAdvocate.findings.length} issues caught in v1; ${run.finalPlan.revisionNotes?.length ?? 0} fixes applied by Workhorse.`
+      ),
+    ],
+    providerMeta: run.providerMeta,
   };
 }
 
@@ -114,21 +192,29 @@ async function postAgent<T>(body: Record<string, unknown>): Promise<{
   }
   return {
     data: json.data,
-    provider: json.provider || "gemini",
+    provider: json.provider || "openrouter",
     model: json.model || "unknown",
   };
 }
 
 export default function TridevWorkspacePage() {
   const [state, setState] = useState<EventWorkspaceState>(createDefaultState);
-  const [stages, setStages] = useState<StageState[]>(createInitialStages);
+  const [stages, setStages] = useState<StageState[]>(() =>
+    createCompletedStagesFromRun(
+      PRELOADED_VERIFIED_RUN.mastermind.workstreams.length,
+      PRELOADED_VERIFIED_RUN.draftV1Counts,
+      PRELOADED_VERIFIED_RUN.devilsAdvocate.findings.length,
+      PRELOADED_VERIFIED_RUN.finalPlan.revisionNotes?.length ?? 0,
+      true
+    )
+  );
   const [isRunning, setIsRunning] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [promptsOpen, setPromptsOpen] = useState(false);
+  const [forceLive, setForceLive] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  // Restore saved workspace cleanly on client
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -147,6 +233,21 @@ export default function TridevWorkspacePage() {
             budget: check.annotatedBudget,
             realityCheck: check.report,
           });
+          if (parsed.mastermind) {
+            setStages(
+              createCompletedStagesFromRun(
+                parsed.mastermind.workstreams.length,
+                {
+                  schedule: parsed.schedule.length,
+                  budget: parsed.budget.length,
+                  checklist: parsed.checklist.length,
+                },
+                parsed.devilsAdvocate?.findings.length ?? 0,
+                parsed.revisionNotes?.length ?? 0,
+                parsed.providerMeta?.provider === "cached-verified-run"
+              )
+            );
+          }
         }
       }
     } catch {
@@ -163,6 +264,13 @@ export default function TridevWorkspacePage() {
       // Ignore storage quota errors
     }
   }, [state, hydrated]);
+
+  const hasCacheHit = useMemo(() => {
+    if (!hydrated) {
+      return lookupCachedRun(state.brief) !== null;
+    }
+    return lookupCachedRun(state.brief) !== null;
+  }, [state.brief, hydrated]);
 
   const notifications = useMemo(() => {
     const check = runRealityCheck(
@@ -184,10 +292,7 @@ export default function TridevWorkspacePage() {
     return list;
   }, [state.brief, state.schedule, state.budget, state.checklist, state.pendingDisruption]);
 
-  const updateStage = (
-    id: StageState["id"],
-    patch: Partial<StageState>
-  ) => {
+  const updateStage = (id: StageState["id"], patch: Partial<StageState>) => {
     setStages((prev) =>
       prev.map((s) => (s.id === id ? { ...s, ...patch } : s))
     );
@@ -225,7 +330,12 @@ export default function TridevWorkspacePage() {
         budget: check.annotatedBudget,
         realityCheck: check.report,
         agentLogs: [
-          makeLog("User", "Manual schedule edit", "done", "Updated schedule directly; Reality Check recalculated."),
+          makeLog(
+            "User",
+            "Manual schedule edit",
+            "done",
+            "Updated schedule directly; Reality Check recalculated."
+          ),
           ...prev.agentLogs,
         ].slice(0, 30),
       };
@@ -246,7 +356,12 @@ export default function TridevWorkspacePage() {
         budget: check.annotatedBudget,
         realityCheck: check.report,
         agentLogs: [
-          makeLog("User", "Manual budget edit", "done", "Recalculated total allocation and remaining balance."),
+          makeLog(
+            "User",
+            "Manual budget edit",
+            "done",
+            "Recalculated total allocation and remaining balance."
+          ),
           ...prev.agentLogs,
         ].slice(0, 30),
       };
@@ -275,6 +390,93 @@ export default function TridevWorkspacePage() {
     setStages(createInitialStages());
 
     const activeBrief = state.brief;
+    const cached = !forceLive ? lookupCachedRun(activeBrief) : null;
+
+    if (cached) {
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      updateStage("mastermind", {
+        status: "running",
+        detail: "Replaying verified Mastermind blueprint (cached)…",
+      });
+      await wait(280);
+      updateStage("mastermind", {
+        status: "done",
+        detail: `${cached.mastermind.workstreams.length} workstreams mapped (cached)`,
+      });
+
+      updateStage("workhorse", {
+        status: "running",
+        detail: "Loading verified Workhorse Draft v1…",
+      });
+      await wait(280);
+      updateStage("workhorse", {
+        status: "done",
+        detail: `${cached.draftV1Counts.schedule} blocks · ${cached.draftV1Counts.budget} budget lines`,
+      });
+
+      updateStage("audit", {
+        status: "running",
+        detail: "Applying Devil's Advocate & Reality Check audit…",
+      });
+      await wait(280);
+      updateStage("audit", {
+        status: cached.devilsAdvocate.findings.length > 0 ? "flagged" : "done",
+        detail:
+          cached.devilsAdvocate.findings.length > 0
+            ? `${cached.devilsAdvocate.findings.length} issue(s) sent back to Workhorse`
+            : "Passed",
+      });
+
+      updateStage("revise", {
+        status: "running",
+        detail: "Applying verified Workhorse revision…",
+      });
+      await wait(260);
+      const revCount = cached.finalPlan.revisionNotes?.length ?? 0;
+      updateStage("revise", {
+        status: "done",
+        detail:
+          revCount > 0
+            ? `${revCount} targeted fix(es) applied & verified`
+            : "No revision required",
+      });
+
+      const check = runRealityCheck(
+        activeBrief,
+        cached.finalPlan.schedule,
+        cached.finalPlan.budget,
+        cached.finalPlan.checklist
+      );
+      setState((prev) => ({
+        ...prev,
+        mastermind: cached.mastermind,
+        schedule: check.annotatedSchedule,
+        budget: check.annotatedBudget,
+        checklist: cached.finalPlan.checklist,
+        resourceRequirements: cached.finalPlan.resourceRequirements,
+        costAssumptions: cached.finalPlan.costAssumptions,
+        devilsAdvocate: cached.devilsAdvocate,
+        revisionNotes: cached.finalPlan.revisionNotes ?? [],
+        realityCheck: check.report,
+        pendingDisruption: null,
+        providerMeta: {
+          provider: "cached-verified-run",
+          model: `${cached.providerMeta.model} (0 tokens)`,
+        },
+        agentLogs: [
+          makeLog(
+            "RealityCheck",
+            "Verified brief cache hit",
+            "done",
+            "Inputs unchanged — reused verified real AI run to conserve API rate limits & tokens."
+          ),
+          ...prev.agentLogs,
+        ].slice(0, 30),
+      }));
+      setIsRunning(false);
+      return;
+    }
+
     const logs: AgentLogEntry[] = [];
 
     try {
@@ -291,7 +493,7 @@ export default function TridevWorkspacePage() {
       logs.unshift(
         makeLog(
           "Mastermind",
-          "Blueprint created",
+          `Blueprint created (${mmRes.provider})`,
           "done",
           `${mastermind.workstreams.length} workstreams, ${mastermind.missingInformation.length} missing info noted.`
         )
@@ -311,7 +513,7 @@ export default function TridevWorkspacePage() {
         brief: activeBrief,
         mastermind,
       });
-      const draftV1 = whRes.data;
+      const draftV1 = normalizeAiPlan(whRes.data);
       const checkV1 = runRealityCheck(
         activeBrief,
         draftV1.schedule,
@@ -321,7 +523,7 @@ export default function TridevWorkspacePage() {
       logs.unshift(
         makeLog(
           "Workhorse",
-          "Draft v1 built",
+          `Draft v1 built (${whRes.provider})`,
           "done",
           `${draftV1.schedule.length} schedule blocks, ${draftV1.budget.length} budget lines, ${draftV1.checklist.length} readiness checks.`
         ),
@@ -339,7 +541,6 @@ export default function TridevWorkspacePage() {
         detail: `${draftV1.schedule.length} blocks · ${draftV1.budget.length} budget lines`,
       });
 
-      // Set partial live state immediately so user sees Draft v1
       setState((prev) => ({
         ...prev,
         mastermind,
@@ -374,7 +575,7 @@ export default function TridevWorkspacePage() {
       logs.unshift(
         makeLog(
           "DevilsAdvocate",
-          "Audit complete",
+          `Audit complete (${daRes.provider})`,
           needsRevision ? "flagged" : "done",
           `${reviewV1.verdict}: ${reviewV1.findings.length} finding(s), readiness ${reviewV1.readinessScore}/100.`
         )
@@ -387,10 +588,10 @@ export default function TridevWorkspacePage() {
       });
 
       // Step 4: Targeted Revision (max 1 cycle)
-      let finalSchedule = checkV1.annotatedSchedule;
-      let finalBudget = checkV1.annotatedBudget;
-      let finalChecklist = draftV1.checklist;
-      let revisionNotes: string[] = [];
+      let finalPlan: WorkhorsePlan = draftV1;
+      let finalCheck = checkV1;
+      let finalProvider = daRes.provider;
+      let finalModel = daRes.model;
 
       if (needsRevision) {
         updateStage("revise", {
@@ -405,27 +606,25 @@ export default function TridevWorkspacePage() {
           checklist: draftV1.checklist,
           review: reviewV1,
         });
-        const revised = revRes.data;
-        const checkV2 = runRealityCheck(
+        finalPlan = normalizeAiPlan(revRes.data);
+        finalCheck = runRealityCheck(
           activeBrief,
-          revised.schedule,
-          revised.budget,
-          revised.checklist
+          finalPlan.schedule,
+          finalPlan.budget,
+          finalPlan.checklist
         );
-        finalSchedule = checkV2.annotatedSchedule;
-        finalBudget = checkV2.annotatedBudget;
-        finalChecklist = revised.checklist;
-        revisionNotes = revised.revisionNotes ?? [];
+        finalProvider = revRes.provider;
+        finalModel = revRes.model;
 
-        const stillCritical = checkV2.report.findings.some(
+        const stillCritical = finalCheck.report.findings.some(
           (f) => f.severity === "critical"
         );
         logs.unshift(
           makeLog(
             "Workhorse",
-            "Revision cycle complete",
+            `Revision cycle complete (${revRes.provider})`,
             stillCritical ? "flagged" : "done",
-            revisionNotes[0] || "Patched flagged items and re-validated."
+            finalPlan.revisionNotes?.[0] || "Patched flagged items and re-validated."
           )
         );
         updateStage("revise", {
@@ -434,32 +633,39 @@ export default function TridevWorkspacePage() {
             ? "Revised; critical conflicts still need human decision"
             : "Patched & re-validated",
         });
-
-        setState((prev) => ({
-          ...prev,
-          schedule: finalSchedule,
-          budget: finalBudget,
-          checklist: finalChecklist,
-          resourceRequirements: revised.resourceRequirements,
-          costAssumptions: revised.costAssumptions,
-          devilsAdvocate: reviewV1,
-          revisionNotes,
-          realityCheck: checkV2.report,
-          agentLogs: [...logs],
-          providerMeta: { provider: revRes.provider, model: revRes.model },
-        }));
       } else {
         updateStage("revise", {
           status: "done",
           detail: "No revision required",
         });
-        setState((prev) => ({
-          ...prev,
-          devilsAdvocate: reviewV1,
-          revisionNotes: [],
-          agentLogs: [...logs],
-        }));
       }
+
+      saveCachedRun(activeBrief, {
+        mastermind,
+        draftV1Counts: {
+          schedule: draftV1.schedule.length,
+          budget: draftV1.budget.length,
+          checklist: draftV1.checklist.length,
+        },
+        finalPlan,
+        devilsAdvocate: reviewV1,
+        providerMeta: { provider: finalProvider, model: finalModel },
+        capturedAt: new Date().toISOString(),
+      });
+
+      setState((prev) => ({
+        ...prev,
+        schedule: finalCheck.annotatedSchedule,
+        budget: finalCheck.annotatedBudget,
+        checklist: finalPlan.checklist,
+        resourceRequirements: finalPlan.resourceRequirements,
+        costAssumptions: finalPlan.costAssumptions,
+        devilsAdvocate: reviewV1,
+        revisionNotes: finalPlan.revisionNotes ?? [],
+        realityCheck: finalCheck.report,
+        agentLogs: [...logs],
+        providerMeta: { provider: finalProvider, model: finalModel },
+      }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Agent execution failed.";
       setErrorMessage(msg);
@@ -508,7 +714,7 @@ export default function TridevWorkspacePage() {
         agentLogs: [
           makeLog(
             "DevilsAdvocate",
-            "Re-audited manual edits",
+            `Re-audited manual edits (${daRes.provider})`,
             flagged ? "flagged" : "done",
             daRes.data.headline
           ),
@@ -542,7 +748,7 @@ export default function TridevWorkspacePage() {
         agentLogs: [
           makeLog(
             "Mastermind",
-            "Live change / disruption analyzed",
+            `Disruption analyzed (${res.provider})`,
             "flagged",
             `${res.data.extractedFact} — awaiting organizer approval.`
           ),
@@ -623,7 +829,12 @@ export default function TridevWorkspacePage() {
       ...prev,
       pendingDisruption: null,
       agentLogs: [
-        makeLog("User", "Rejected proposed patch", "done", "Kept existing plan unchanged."),
+        makeLog(
+          "User",
+          "Rejected proposed patch",
+          "done",
+          "Kept existing plan unchanged."
+        ),
         ...prev.agentLogs,
       ].slice(0, 30),
     }));
@@ -640,6 +851,9 @@ export default function TridevWorkspacePage() {
         hasPlan={state.schedule.length > 0 || state.budget.length > 0}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(true)}
+        forceLive={forceLive}
+        onToggleForceLive={setForceLive}
+        hasCacheHit={hasCacheHit}
       />
 
       <EditableCanvas

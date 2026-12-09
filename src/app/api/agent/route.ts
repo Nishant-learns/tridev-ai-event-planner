@@ -81,6 +81,7 @@ export async function POST(req: Request) {
     if (payload.action === "mastermind_plan") {
       const prompt = buildMastermindPrompt(payload.brief);
       const res = await generateStructuredJSON({
+        agentId: "mastermind",
         systemPrompt: prompt.system,
         userPrompt: prompt.user,
         schema: MastermindBlueprintSchema,
@@ -92,6 +93,7 @@ export async function POST(req: Request) {
     if (payload.action === "workhorse_execute") {
       const prompt = buildWorkhorseExecutePrompt(payload.brief, payload.mastermind);
       const res = await generateStructuredJSON({
+        agentId: "workhorse",
         systemPrompt: prompt.system,
         userPrompt: prompt.user,
         schema: WorkhorsePlanSchema,
@@ -115,6 +117,7 @@ export async function POST(req: Request) {
         report
       );
       const res = await generateStructuredJSON({
+        agentId: "devils_advocate",
         systemPrompt: prompt.system,
         userPrompt: prompt.user,
         schema: DevilsAdvocateReviewSchema,
@@ -139,6 +142,7 @@ export async function POST(req: Request) {
         report
       );
       const res = await generateStructuredJSON({
+        agentId: "workhorse",
         systemPrompt: prompt.system,
         userPrompt: prompt.user,
         schema: WorkhorsePlanSchema,
@@ -156,6 +160,7 @@ export async function POST(req: Request) {
         payload.instruction
       );
       const res = await generateStructuredJSON({
+        agentId: "disruption",
         systemPrompt: prompt.system,
         userPrompt: prompt.user,
         schema: DisruptionProposalSchema,

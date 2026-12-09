@@ -1,6 +1,12 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 
+export type AgentRoleId =
+  | "mastermind"
+  | "workhorse"
+  | "devils_advocate"
+  | "disruption";
+
 export interface ProviderResult<T> {
   data: T;
   provider: "gemini" | "openrouter";
@@ -51,18 +57,20 @@ async function callOpenRouterRaw(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 45000);
   try {
+    const isFreeGemma = model.includes("gemma") && model.endsWith(":free");
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://tridev-event-planner.vercel.app",
+        "HTTP-Referer": "https://tridev-ai-event-planner.vercel.app",
         "X-Title": "TRIDEV Event Command Center",
       },
       body: JSON.stringify({
         model,
         temperature: 0.25,
-        response_format: { type: "json_object" },
+        max_tokens: 3000,
+        ...(isFreeGemma ? {} : { response_format: { type: "json_object" } }),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -89,75 +97,99 @@ async function callOpenRouterRaw(
   }
 }
 
+function getAgentKeys(agentId: AgentRoleId): {
+  openRouterKeys: string[];
+  geminiKeys: string[];
+} {
+  const envPrefix =
+    agentId === "mastermind"
+      ? "MASTERMIND"
+      : agentId === "workhorse"
+        ? "WORKHORSE"
+        : agentId === "devils_advocate"
+          ? "DEVILS_ADVOCATE"
+          : "DISRUPTION";
+
+  const openRouterKeys = Array.from(
+    new Set(
+      [
+        process.env[`${envPrefix}_OPENROUTER_API_KEY`]?.trim(),
+        process.env.OPENROUTER_API_KEY?.trim(),
+        agentId === "disruption" ? process.env.MASTERMIND_OPENROUTER_API_KEY?.trim() : undefined,
+        agentId === "disruption" ? process.env.WORKHORSE_OPENROUTER_API_KEY?.trim() : undefined,
+      ].filter((k): k is string => Boolean(k))
+    )
+  );
+
+  const geminiKeys = Array.from(
+    new Set(
+      [
+        process.env[`${envPrefix}_GEMINI_API_KEY`]?.trim(),
+        process.env.GEMINI_API_KEY?.trim(),
+        process.env.GEMINI_BACKUP_KEY?.trim(),
+        agentId === "disruption" ? process.env.MASTERMIND_GEMINI_API_KEY?.trim() : undefined,
+        agentId === "disruption" ? process.env.WORKHORSE_GEMINI_API_KEY?.trim() : undefined,
+      ].filter((k): k is string => Boolean(k))
+    )
+  );
+
+  return { openRouterKeys, geminiKeys };
+}
+
 export async function generateStructuredJSON<T>(opts: {
+  agentId: AgentRoleId;
   systemPrompt: string;
   userPrompt: string;
   schema: z.ZodType<T>;
   agentLabel: string;
 }): Promise<ProviderResult<T>> {
-  const preferred = (process.env.AI_PROVIDER || "gemini").toLowerCase();
-  const geminiKeys = [
-    process.env.GEMINI_API_KEY?.trim(),
-    process.env.GEMINI_BACKUP_KEY?.trim(),
-  ].filter((k): k is string => Boolean(k));
+  // OpenRouter acts first by default, with Gemini seamless fallback
+  const preferred = (process.env.AI_PROVIDER || "openrouter").toLowerCase();
+  const { openRouterKeys, geminiKeys } = getAgentKeys(opts.agentId);
+
   const geminiModels = Array.from(
     new Set([
-      process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
+      process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
+      "gemini-flash-latest",
+      "gemini-3-flash-preview",
     ])
   );
 
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const openRouterModels = Array.from(
     new Set([
       process.env.OPENROUTER_MODEL?.trim() || "google/gemini-2.5-flash-lite",
       "openai/gpt-4o-mini",
+      "google/gemma-4-26b-a4b-it:free",
     ])
   );
 
-  if (geminiKeys.length === 0 && !openRouterKey) {
+  if (geminiKeys.length === 0 && openRouterKeys.length === 0) {
     throw new Error(
-      "AI credentials are not configured on the server. Set GEMINI_API_KEY (or OPENROUTER_API_KEY) in environment variables."
+      "AI credentials are not configured on the server. Set OPENROUTER_API_KEY or GEMINI_API_KEY in environment variables."
     );
   }
 
-  const attempts: Array<{
-    provider: "gemini" | "openrouter";
-    model: string;
-    run: () => Promise<string>;
-  }> = [];
+  const openRouterAttempts = openRouterKeys.flatMap((key) =>
+    openRouterModels.map((model) => ({
+      provider: "openrouter" as const,
+      model,
+      run: () =>
+        callOpenRouterRaw(key, model, opts.systemPrompt, opts.userPrompt),
+    }))
+  );
 
-  if (preferred === "openrouter" && openRouterKey) {
-    for (const model of openRouterModels) {
-      attempts.push({
-        provider: "openrouter",
-        model,
-        run: () =>
-          callOpenRouterRaw(openRouterKey, model, opts.systemPrompt, opts.userPrompt),
-      });
-    }
-  }
+  const geminiAttempts = geminiKeys.flatMap((key) =>
+    geminiModels.map((model) => ({
+      provider: "gemini" as const,
+      model,
+      run: () => callGeminiRaw(key, model, opts.systemPrompt, opts.userPrompt),
+    }))
+  );
 
-  for (const model of geminiModels) {
-    for (const key of geminiKeys) {
-      attempts.push({
-        provider: "gemini",
-        model,
-        run: () => callGeminiRaw(key, model, opts.systemPrompt, opts.userPrompt),
-      });
-    }
-  }
-
-  if (preferred !== "openrouter" && openRouterKey) {
-    for (const model of openRouterModels) {
-      attempts.push({
-        provider: "openrouter",
-        model,
-        run: () =>
-          callOpenRouterRaw(openRouterKey, model, opts.systemPrompt, opts.userPrompt),
-      });
-    }
-  }
+  const attempts =
+    preferred === "gemini"
+      ? [...geminiAttempts, ...openRouterAttempts]
+      : [...openRouterAttempts, ...geminiAttempts];
 
   const errors: string[] = [];
 
@@ -178,7 +210,9 @@ export async function generateStructuredJSON<T>(opts: {
         .slice(0, 3)
         .map((i) => `${i.path.join(".")}: ${i.message}`)
         .join("; ");
-      errors.push(`${attempt.provider}(${attempt.model}) schema error: ${issuesSummary}`);
+      errors.push(
+        `${attempt.provider}(${attempt.model}) schema error: ${issuesSummary}`
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       errors.push(`${attempt.provider}(${attempt.model}): ${msg}`);
